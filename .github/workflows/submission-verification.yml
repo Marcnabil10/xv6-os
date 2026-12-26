@@ -1,0 +1,57 @@
+name: Submission verification
+on:
+  push:
+    branches: [submission-verification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lab: pgtbl
+            sha: 443c0be84e390873128cadc4ee7fbfca8dc45206
+          - lab: fs
+            sha: c89d6d1d3ab78c7d836f510252e7f1187340d856
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.lab }}
+          persist-credentials: false
+      - name: Verify branch and commit
+        run: |
+          test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          test "$(git branch --show-current)" = '${{ matrix.lab }}'
+          test -z "$(git status --porcelain)"
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu qemu-system-misc gdb-multiarch bc make perl python3
+      - name: Run unchanged grader
+        run: |
+          set -o pipefail
+          make grade 2>&1 | tee "$RUNNER_TEMP/grade-${{ matrix.lab }}.log"
+          grep -Eq '^Score: 100/100[[:space:]]*$' "$RUNNER_TEMP/grade-${{ matrix.lab }}.log"
+      - name: Package committed branch
+        run: |
+          make zipball
+          test -f lab.zip
+          mkdir -p "$RUNNER_TEMP/submission"
+          mv lab.zip "$RUNNER_TEMP/submission/9321_9393_9541_9350.${{ matrix.lab }}.zip"
+          unzip -t "$RUNNER_TEMP/submission/9321_9393_9541_9350.${{ matrix.lab }}.zip"
+          unzip -z "$RUNNER_TEMP/submission/9321_9393_9541_9350.${{ matrix.lab }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: submission-${{ matrix.lab }}
+          path: ${{ runner.temp }}/submission/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grade-${{ matrix.lab }}
+          path: ${{ runner.temp }}/grade-${{ matrix.lab }}.log
+          if-no-files-found: ignore
